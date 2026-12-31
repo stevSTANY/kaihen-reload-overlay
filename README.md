@@ -1,3 +1,5 @@
+<img src="images/logo.svg" width="96" alt="">
+
 # KaiHEN Reload
 
 Ultrahand overlay that reloads [kaiHEN](https://github.com/ouncebrew/kaihen) on Switch 2, without
