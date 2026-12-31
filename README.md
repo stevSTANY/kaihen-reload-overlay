@@ -29,15 +29,16 @@ kaihen-updater installs an official one.
 
 ## Install
 
-You need kaiHEN 1.0.0, [Ultrahand](https://github.com/ppkantorski/Ultrahand-Overlay), and the two
-files from [Build](#build): `kaihen-reload.ovl` and the patched kaiHEN `main`.
+You need [Ultrahand](https://github.com/ppkantorski/Ultrahand-Overlay) and kaiHEN **1.0.0**, not
+another version.
 
-1. Keep a copy of `/kaihen/bin/hen/main` from the SD card. If the console has a problem with the
-   patched one, put it back.
-2. Copy the patched `main` to `/kaihen/bin/hen/main`.
-3. Copy `kaihen-reload.ovl` to `/switch/.overlays/`.
-4. Load the patched kaiHEN once: "Reload kaiHEN" in kaihen-updater, or restart the console and
+1. Download the zip from [Releases](https://github.com/stevSTANY/kaihen-reload-overlay/releases) and
+   extract it to the root of the SD card. It replaces `/kaihen/bin/hen/main`.
+2. Load the patched kaiHEN once: "Reload kaiHEN" in kaihen-updater, or restart the console and
    start kaiHEN.
+
+To go back, delete `/kaihen/bin/hen/main` and rename `main.official`, next to it, to `main`. It is the
+official 1.0.0 file.
 
 ## Use
 
