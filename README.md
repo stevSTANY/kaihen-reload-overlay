@@ -80,7 +80,6 @@ make hen        # hen/build/main
 - [kaiHEN](https://github.com/ouncebrew/kaihen) and
   [kaihen-updater](https://github.com/ouncebrew/kaihen-updater) by ouncebrew
 - [Ultrahand and libultrahand](https://github.com/ppkantorski/libultrahand) by ppkantorski
-- [AudioSwitch](https://github.com/mrissaoussama/AudioSwitch) by mrissaoussama: the build setup
 
 ## License
 
