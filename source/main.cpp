@@ -13,6 +13,7 @@
 
 #include "hen.hpp"
 #include "text.hpp"
+#include "updater.hpp"
 
 namespace {
 
@@ -20,6 +21,7 @@ constexpr u64 PollNs = 200'000'000ULL;
 constexpr u64 ConfirmNs = 3'000'000'000ULL;
 
 Hen g_hen;
+Updater g_updater;
 const Text* g_text = &English;
 
 class MainGui : public tsl::Gui {
@@ -50,6 +52,15 @@ public:
         list->addItem(m_count = new tsl::elm::ListItem(text.count));
         list->addItem(m_plugins = new tsl::elm::ListItem(text.plugins));
 
+        list->addItem(new tsl::elm::CategoryHeader("Overlay"));
+        m_update = new tsl::elm::ListItem(text.check, APP_VERSION);
+        m_update->setClickListener([this](u64 keys) {
+            if (!(keys & KEY_A)) return false;
+            pressUpdate();
+            return true;
+        });
+        list->addItem(m_update);
+
         frame->setContent(list);
         refresh();
         return frame;
@@ -69,7 +80,7 @@ private:
         const Text& text = *g_text;
         if (m_status.phase == HenReloadPhase_Waiting) {
             m_message = R_SUCCEEDED(g_hen.cancel()) ? "" : text.tooLate;
-        } else if (!m_supported || !m_connected || busy()) {
+        } else if (!m_supported || !m_connected || busy() || g_updater.busy()) {
             return;
         } else if (!m_confirmUntil) {
             m_confirmUntil = ult::nowNs() + ConfirmNs;
@@ -80,6 +91,44 @@ private:
             m_message = R_SUCCEEDED(rc) ? "" : refusalText(text, rc);
         }
         refresh();
+    }
+
+    void pressUpdate() {
+        // A reload would end the overlay in the middle of the update.
+        if (busy() || m_status.phase == HenReloadPhase_Waiting) return;
+        const auto state = g_updater.state();
+        if (state == Updater::State::Available) g_updater.install();
+        else if (state != Updater::State::Installed) g_updater.check();
+        showUpdate();
+    }
+
+    void showUpdate() {
+        const Text& text = *g_text;
+        switch (g_updater.state()) {
+        case Updater::State::Idle: set(m_update, text.check, APP_VERSION); break;
+        case Updater::State::Checking: set(m_update, text.check, text.checking); break;
+        case Updater::State::Current: set(m_update, text.check, text.current); break;
+        case Updater::State::Available:
+            set(m_update, std::string(text.updateTo) + " " + g_updater.version(), text.pressA);
+            break;
+        case Updater::State::Downloading:
+            set(m_update, std::string(text.updateTo) + " " + g_updater.version(),
+                std::to_string(g_updater.percent()) + "%");
+            break;
+        case Updater::State::Installed: set(m_update, text.reopen, text.installedNow); break;
+        case Updater::State::Failed: set(m_update, updateError(), ""); break;
+        }
+    }
+
+    static const char* updateError() {
+        const Text& text = *g_text;
+        switch (g_updater.error()) {
+        case Updater::Error::Offline: return text.offline;
+        case Updater::Error::Damaged: return text.damaged;
+        case Updater::Error::SdCard: return text.sdCard;
+        case Updater::Error::Memory: return text.memory;
+        default: return text.server;
+        }
     }
 
     /// Nothing can be asked of HEN until this is over.
@@ -100,6 +149,7 @@ private:
         m_connected = R_SUCCEEDED(rc);
         m_status = status;
         showAction();
+        showUpdate();
 
         // An official kaiHEN from before hot reload has no status either.
         std::string state = !m_supported && !m_connected ? incompatibleText(text, m_version)
@@ -133,7 +183,8 @@ private:
         if (item->getValue() != value) item->setValue(value);
     }
 
-    tsl::elm::ListItem *m_action = nullptr, *m_state = nullptr, *m_count = nullptr, *m_plugins = nullptr;
+    tsl::elm::ListItem *m_action = nullptr, *m_state = nullptr, *m_count = nullptr, *m_plugins = nullptr,
+        *m_update = nullptr;
     HenReloadStatus m_status = {};
     std::string m_message;  ///< What came of the last press, until the next one.
     std::string m_version;  ///< Of the kaiHEN on the SD card.
@@ -151,7 +202,10 @@ public:
             g_text = &French;
         g_hen.open();
     }
-    void exitServices() override { g_hen.close(); }
+    void exitServices() override {
+        g_updater.stop();
+        g_hen.close();
+    }
     std::unique_ptr<tsl::Gui> loadInitialGui() override { return initially<MainGui>(); }
 };
 

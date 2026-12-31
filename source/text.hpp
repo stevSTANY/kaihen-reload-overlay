@@ -11,6 +11,8 @@ struct Text {
     const char *ready, *waiting, *running, *reloadFailed, *done, *partly, *restart;
     const char *busy, *starting, *unsupported, *tooLate, *noHen, *refused, *details, *report;
     const char *unavailable, *incompatible, *update;
+    const char *check, *checking, *current, *updateTo, *pressA, *reopen, *installedNow;
+    const char *offline, *server, *damaged, *sdCard, *memory;
 };
 
 inline constexpr Text English = {
@@ -21,7 +23,11 @@ inline constexpr Text English = {
     "kaiHEN is busy: try again", "kaiHEN is still starting: try again",
     "This kaiHEN cannot be reloaded from an overlay: see the README", "Too late to cancel",
     "Could not connect to kaiHEN", "kaiHEN refused", "Step", "See /kaihen/hen-reload.txt",
-    "Unavailable", "Not compatible with kaiHEN", "Look for a new overlay version",
+    "Unavailable", "Not compatible with kaiHEN", "Update the overlay below",
+    "Check for an update", "Checking...", "Up to date", "Update to", "Press A",
+    "Close and reopen the overlay", "Updated",
+    "No Internet connection", "GitHub could not be reached: try again",
+    "The download is damaged: try again", "Could not write to the SD card", "Not enough memory",
 };
 
 inline constexpr Text French = {
@@ -32,7 +38,11 @@ inline constexpr Text French = {
     "kaiHEN est occupé : réessaie", "kaiHEN démarre encore : réessaie",
     "Ce kaiHEN ne se recharge pas depuis un overlay : voir le README", "Trop tard pour annuler",
     "Connexion à kaiHEN impossible", "kaiHEN a refusé", "Étape", "Voir /kaihen/hen-reload.txt",
-    "Indisponible", "Incompatible avec kaiHEN", "Cherche une nouvelle version de l'overlay",
+    "Indisponible", "Incompatible avec kaiHEN", "Mets l'overlay à jour ci-dessous",
+    "Chercher une mise à jour", "Recherche...", "À jour", "Mettre à jour en", "Appuie sur A",
+    "Ferme et rouvre l'overlay", "Mis à jour",
+    "Pas de connexion Internet", "GitHub ne répond pas : réessaie",
+    "Téléchargement abîmé : réessaie", "Écriture impossible sur la carte SD", "Pas assez de mémoire",
 };
 
 /// The kaiHEN that the patch is for. A reload into another one would load a HEN

@@ -18,7 +18,7 @@ Unofficial project: it is not made or supported by the kaiHEN team.
 > **A kaiHEN update breaks this overlay.** It needs a small change in kaiHEN that official versions
 > do not have. Every update replaces the patched file, and the overlay then cannot reload any more
 > until that version is patched too. The patch here is for kaiHEN **1.0.0** only: with any other
-> version on the SD card, the overlay (from 0.1.1) says so and does not reload.
+> version on the SD card, the overlay (from 0.2.0) says so and does not reload.
 >
 > I have asked the kaiHEN team to add this change:
 > [ouncebrew/kaihen#109](https://github.com/ouncebrew/kaihen/pull/109). If they accept it, a new
@@ -57,6 +57,10 @@ Press A on **Reload kaiHEN**, and A again within 3 seconds.
 - The overlay closes during the reload, as all plugins do. Open it again to see the result.
 - When a reload fails, `/kaihen/hen-reload.txt` says more.
 
+**Check for an update**, at the bottom, looks for a newer overlay on GitHub, and A again installs it.
+It checks the download and replaces only the overlay's own file, never kaiHEN. Then close the overlay
+and open it again.
+
 The overlay is in French when Ultrahand is, otherwise in English.
 
 ## Build
@@ -80,6 +84,7 @@ make hen        # hen/build/main
 
 - [kaiHEN](https://github.com/ouncebrew/kaihen) and
   [kaihen-updater](https://github.com/ouncebrew/kaihen-updater) by ouncebrew
+  (its HTTPS client is used here)
 - [Ultrahand and libultrahand](https://github.com/ppkantorski/libultrahand) by ppkantorski
 
 ## License
