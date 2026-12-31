@@ -1,0 +1,11 @@
+build/
+build_switch2/
+out/
+dist/
+*.elf
+*.nacp
+*.nro
+*.ovl
+*.nso
+*.zip
+*.map

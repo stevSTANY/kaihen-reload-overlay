@@ -1,0 +1,78 @@
+diff --git a/hen/source/hen_reloader.cpp b/hen/source/hen_reloader.cpp
+index 23ea64a..358bfdb 100644
+--- a/hen/source/hen_reloader.cpp
++++ b/hen/source/hen_reloader.cpp
+@@ -100,8 +100,10 @@ Result HenReloader::handOver(void* context, Service* hen) {
+     R_TRY(status.initialization_result);
+     const HenReloadBegin begin = {HenReloadVersion, 0, self->request_.own_process};
+     R_TRY(henBeginReload(hen, &begin));
+-    R_TRY(henAdoptReloadClient(hen, self->request_.client_session,
+-                               self->request_.client_process_handle));
++    if (self->request_.client_process) {
++        R_TRY(henAdoptReloadClient(hen, self->request_.client_session,
++                                   self->request_.client_process_handle));
++    }
+     R_TRY(henAdoptFilesystemRoot(hen, self->request_.fs_root));
+     R_TRY(henAdoptServiceManager(hen, self->request_.sm_session));
+     R_TRY(henReleaseControlPort(hen));
+diff --git a/hen/source/server.cpp b/hen/source/server.cpp
+index bcfc3a2..410e63e 100644
+--- a/hen/source/server.cpp
++++ b/hen/source/server.cpp
+@@ -672,6 +672,9 @@ void HenServer::serveHomebrewCommand(const ReceivedRequest& request, u32 index,
+     case HenHomebrewCommand_CancelReload:
+         reply.result = withdrawReload() ? 0 : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+         break;
++    case HenHomebrewCommand_ReloadHen:
++        reply.result = requestReload();
++        break;
+     case HenHomebrewCommand_ReloadHenFromApplication:
+         reply.result = requestReloadFromApplication(index, &reply.copy_handle);
+         reply.close_copy_after_send = R_SUCCEEDED(reply.result);
+@@ -1397,7 +1400,9 @@ Result HenServer::beginReload() {
+     request.client_process = reload_client_process_;
+     request.client_session = reload_client_session_;
+     // Closing this session withdraws a waiting reload, so it is open here.
+-    request.client_process_handle = homebrew_processes_[reload_client_index_];
++    // ReloadHen has no client.
++    request.client_process_handle = reload_client_index_ < MaxSessions
++        ? homebrew_processes_[reload_client_index_] : INVALID_HANDLE;
+     // restartPlugins() starts every listed plugin that is not running.
+     dropEndedPlugins(nullptr);
+     static_assert(MaxPluginProcesses == ounce::MaxStatusPlugins);
+diff --git a/libkaihen/include/kaihen.h b/libkaihen/include/kaihen.h
+index df25375..47cab89 100644
+--- a/libkaihen/include/kaihen.h
++++ b/libkaihen/include/kaihen.h
+@@ -359,6 +359,12 @@ NX_INLINE Result henReloadFromApplication(Service* s, Service* out) {
+     return rc;
+ }
+ 
++/// As henReloadFromApplication, for a plugin: it returns at once, and the
++/// reload, which ends the plugin, begins when no application runs.
++NX_INLINE Result henReload(Service* s) {
++    return serviceDispatch(s, HenHomebrewCommand_ReloadHen);
++}
++
+ /// Gets the state of the last reload. After one, the new HEN answers.
+ NX_INLINE Result henGetReloadStatus(Service* s, HenReloadStatus* out) {
+     return serviceDispatchOut(s, HenHomebrewCommand_GetReloadStatus, *out);
+diff --git a/libkaihen/include/kaihen/protocol.h b/libkaihen/include/kaihen/protocol.h
+index 2f1a3b0..e4d2b2a 100644
+--- a/libkaihen/include/kaihen/protocol.h
++++ b/libkaihen/include/kaihen/protocol.h
+@@ -277,6 +277,14 @@ typedef enum {
+     /// the reload as CancelReload does. Plugins cannot use it. A HEN without it
+     /// answers KAIHEN_RESULT_UNKNOWN_COMMAND.
+     HenHomebrewCommand_ReloadHenFromApplication = 107,
++    /// As ReloadHenFromApplication, for a program that does not stay open: a
++    /// plugin, or an overlay in one, which the reload ends. HEN accepts it and
++    /// then waits until no application runs. Closing the session does not
++    /// withdraw it: CancelReload does. Afterwards GetReloadStatus on a session
++    /// with the new HEN says how it went. A HEN without it answers
++    /// KAIHEN_RESULT_UNKNOWN_COMMAND. Not in the official kaiHEN: the number is
++    /// far from its own, so that a later command never gets it.
++    HenHomebrewCommand_ReloadHen = 1000,
+ } HenHomebrewCommand;
+ 
+ typedef enum {
