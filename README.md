@@ -4,7 +4,18 @@ Ultrahand overlay that reloads [kaiHEN](https://github.com/ouncebrew/kaihen) on 
 restarting the console: the "Reload kaiHEN" of
 [kaihen-updater](https://github.com/ouncebrew/kaihen-updater), without opening hbmenu.
 
-**Not tested on a console yet.**
+Unofficial project: it is not made or supported by the kaiHEN team.
+
+> [!WARNING]
+> **A kaiHEN update breaks this overlay.** It needs a small change in kaiHEN that official versions
+> do not have. Every update replaces the patched file, and the overlay then cannot reload any more
+> until that version is patched too. The patch here is for kaiHEN **1.0.0** only.
+>
+> I have asked the kaiHEN team to add this change:
+> [ouncebrew/kaihen#109](https://github.com/ouncebrew/kaihen/pull/109). If they accept it, a new
+> version of the overlay will work with official kaiHEN versions, without a patch.
+
+It works on my console with kaiHEN 1.0.0. Use it at your own risk.
 
 ## It needs a patched kaiHEN
 
@@ -13,12 +24,13 @@ official kaiHEN refuses the reload command from one. The patch in `patches/` add
 plugins can use: kaiHEN accepts it, waits until no game or homebrew runs, and then does its usual
 reload on its own.
 
-With an official kaiHEN the overlay opens, but says that it cannot reload. Installing an official
-kaiHEN over the patched one, for example with kaihen-updater, brings that back.
+With an official kaiHEN the overlay opens, but says that it cannot reload. "Check for update" in
+kaihen-updater installs an official one.
 
 ## Install
 
-You need kaiHEN 1.0.0 and [Ultrahand](https://github.com/ppkantorski/Ultrahand-Overlay).
+You need kaiHEN 1.0.0, [Ultrahand](https://github.com/ppkantorski/Ultrahand-Overlay), and the two
+files from [Build](#build): `kaihen-reload.ovl` and the patched kaiHEN `main`.
 
 1. Keep a copy of `/kaihen/bin/hen/main` from the SD card. If the console has a problem with the
    patched one, put it back.
