@@ -1,5 +1,6 @@
 # KaiHEN Reload: an Ultrahand overlay that reloads kaiHEN on Switch 2.
 #   make ounce   lays the SD card files out in out/
+# Modified from AudioSwitch's Makefile (GPL-2.0), 2026-12-31.
 .SUFFIXES:
 
 ifeq ($(strip $(DEVKITPRO)),)
