@@ -6,6 +6,12 @@ Ultrahand overlay that reloads [kaiHEN](https://github.com/ouncebrew/kaihen) on 
 restarting the console: the "Reload kaiHEN" of
 [kaihen-updater](https://github.com/ouncebrew/kaihen-updater), without opening hbmenu.
 
+<p>
+  <img src="images/menu.png" width="32%" alt="KaiHEN Reload in Ultrahand's list of overlays">
+  <img src="images/overlay.png" width="32%" alt="The overlay: Reload kaiHEN, the installed version and the state">
+  <img src="images/confirm.png" width="32%" alt="After the first press: Press A again">
+</p>
+
 Unofficial project: it is not made or supported by the kaiHEN team.
 
 > [!WARNING]
