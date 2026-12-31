@@ -28,6 +28,9 @@ public:
         const Text& text = *g_text;
         auto* frame = new tsl::elm::OverlayFrame("KaiHEN Reload", APP_VERSION);
         auto* list = new tsl::elm::List();
+        // Another kaiHEN may have been installed since the overlay was last open.
+        m_version = ult::getStringFromJsonFile("sdmc:/kaihen/system.json", "version");
+        m_supported = isSupported(m_version);
 
         list->addItem(new tsl::elm::CategoryHeader("kaiHEN"));
         m_action = new tsl::elm::ListItem(text.reload);
@@ -38,13 +41,12 @@ public:
         });
         list->addItem(m_action);
 
-        std::string version = ult::getStringFromJsonFile("sdmc:/kaihen/system.json", "version");
-        if (version.empty()) version = text.unknown;
-        list->addItem(new tsl::elm::ListItem(text.installed, version));
+        list->addItem(new tsl::elm::ListItem(text.installed, m_version.empty() ? text.unknown : m_version));
 
         list->addItem(new tsl::elm::CategoryHeader(text.state));
         // Long ones scroll while they have the focus.
         list->addItem(m_state = new tsl::elm::ListItem(""));
+        if (!m_supported) list->addItem(new tsl::elm::ListItem(text.update));
         list->addItem(m_count = new tsl::elm::ListItem(text.count));
         list->addItem(m_plugins = new tsl::elm::ListItem(text.plugins));
 
@@ -67,7 +69,7 @@ private:
         const Text& text = *g_text;
         if (m_status.phase == HenReloadPhase_Waiting) {
             m_message = R_SUCCEEDED(g_hen.cancel()) ? "" : text.tooLate;
-        } else if (!m_connected || busy()) {
+        } else if (!m_supported || !m_connected || busy()) {
             return;
         } else if (!m_confirmUntil) {
             m_confirmUntil = ult::nowNs() + ConfirmNs;
@@ -85,6 +87,11 @@ private:
         return m_status.phase == HenReloadPhase_Running || m_status.phase == HenReloadPhase_Plugins;
     }
 
+    /// A reload that already waits or runs is still shown, and can be cancelled.
+    bool blocked() const {
+        return !m_supported && m_status.phase != HenReloadPhase_Waiting && !busy();
+    }
+
     void refresh() {
         const Text& text = *g_text;
         m_lastPoll = ult::nowNs();
@@ -95,10 +102,12 @@ private:
         showAction();
 
         // An official kaiHEN from before hot reload has no status either.
-        std::string state = rc == KAIHEN_RESULT_UNKNOWN_COMMAND ? text.unsupported
+        std::string state = !m_supported && !m_connected ? incompatibleText(text, m_version)
+            : rc == KAIHEN_RESULT_UNKNOWN_COMMAND ? text.unsupported
             : !m_connected ? withCode(text.noHen, rc)
-            : !m_message.empty() ? m_message : stateText(text, status);
-        const std::string detail = m_connected && m_message.empty() ? detailText(text, status) : "";
+            : !m_message.empty() ? m_message
+            : blocked() ? incompatibleText(text, m_version) : stateText(text, status);
+        const std::string detail = m_connected && m_message.empty() && !blocked() ? detailText(text, status) : "";
         if (!detail.empty()) state += ". " + detail;
         set(m_state, state, "");
         set(m_count, text.count, m_connected ? std::to_string(status.reload_count) : "");
@@ -114,7 +123,8 @@ private:
     void showAction() {
         const Text& text = *g_text;
         const bool waiting = m_status.phase == HenReloadPhase_Waiting;
-        set(m_action, waiting ? text.cancel : text.reload, m_confirmUntil && !waiting ? text.confirm : "");
+        set(m_action, waiting ? text.cancel : text.reload,
+            waiting ? "" : blocked() ? text.unavailable : m_confirmUntil ? text.confirm : "");
     }
 
     /// Setting the same text again would restart its scrolling.
@@ -126,6 +136,8 @@ private:
     tsl::elm::ListItem *m_action = nullptr, *m_state = nullptr, *m_count = nullptr, *m_plugins = nullptr;
     HenReloadStatus m_status = {};
     std::string m_message;  ///< What came of the last press, until the next one.
+    std::string m_version;  ///< Of the kaiHEN on the SD card.
+    bool m_supported = false;
     bool m_connected = false;
     u64 m_lastPoll = 0, m_confirmUntil = 0;
 };

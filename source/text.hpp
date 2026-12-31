@@ -10,6 +10,7 @@ struct Text {
     const char *reload, *confirm, *cancel, *installed, *state, *count, *plugins, *failed, *unknown;
     const char *ready, *waiting, *running, *reloadFailed, *done, *partly, *restart;
     const char *busy, *starting, *unsupported, *tooLate, *noHen, *refused, *details, *report;
+    const char *unavailable, *incompatible, *update;
 };
 
 inline constexpr Text English = {
@@ -20,6 +21,7 @@ inline constexpr Text English = {
     "kaiHEN is busy: try again", "kaiHEN is still starting: try again",
     "This kaiHEN cannot be reloaded from an overlay: see the README", "Too late to cancel",
     "Could not connect to kaiHEN", "kaiHEN refused", "Step", "See /kaihen/hen-reload.txt",
+    "Unavailable", "Not compatible with kaiHEN", "Look for a new overlay version",
 };
 
 inline constexpr Text French = {
@@ -30,7 +32,20 @@ inline constexpr Text French = {
     "kaiHEN est occupé : réessaie", "kaiHEN démarre encore : réessaie",
     "Ce kaiHEN ne se recharge pas depuis un overlay : voir le README", "Trop tard pour annuler",
     "Connexion à kaiHEN impossible", "kaiHEN a refusé", "Étape", "Voir /kaihen/hen-reload.txt",
+    "Indisponible", "Incompatible avec kaiHEN", "Cherche une nouvelle version de l'overlay",
 };
+
+/// The kaiHEN that the patch is for. A reload into another one would load a HEN
+/// without the command, so the overlay does not offer it.
+inline constexpr const char* SupportedVersion = "1.0.0";
+
+/// Whether the overlay may reload into the kaiHEN on the SD card. version is
+/// empty when it could not be read.
+inline bool isSupported(const std::string& version) { return version == SupportedVersion; }
+
+inline std::string incompatibleText(const Text& text, const std::string& version) {
+    return std::string(text.incompatible) + " " + (version.empty() ? "?" : version);
+}
 
 inline std::string withCode(const char* text, Result rc) {
     char code[16];

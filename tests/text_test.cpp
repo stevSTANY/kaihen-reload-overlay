@@ -36,5 +36,10 @@ int main() {
     assert(refusalText(t, KAIHEN_RESULT_PLUGIN_BUSY) == t.busy);
     assert(refusalText(t, MAKERESULT(Module_Libnx, LibnxError_NotInitialized)) == t.starting);
     assert(refusalText(t, 0x1234) == "kaiHEN refused (0x1234)");
+    assert(isSupported("1.0.0"));
+    for (const char* version : {"", "1.0.1", "1.0.0.1", "1.1.0", "2.0.0", "11.0.0", "20261201.1", "dev"})
+        assert(!isSupported(version));
+    assert(incompatibleText(t, "1.1.0") == "Not compatible with kaiHEN 1.1.0");
+    assert(incompatibleText(t, "") == "Not compatible with kaiHEN ?");
     std::puts("ok");
 }

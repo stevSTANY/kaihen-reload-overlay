@@ -17,7 +17,8 @@ Unofficial project: it is not made or supported by the kaiHEN team.
 > [!WARNING]
 > **A kaiHEN update breaks this overlay.** It needs a small change in kaiHEN that official versions
 > do not have. Every update replaces the patched file, and the overlay then cannot reload any more
-> until that version is patched too. The patch here is for kaiHEN **1.0.0** only.
+> until that version is patched too. The patch here is for kaiHEN **1.0.0** only: with any other
+> version on the SD card, the overlay (from 0.1.1) says so and does not reload.
 >
 > I have asked the kaiHEN team to add this change:
 > [ouncebrew/kaihen#109](https://github.com/ouncebrew/kaihen/pull/109). If they accept it, a new
