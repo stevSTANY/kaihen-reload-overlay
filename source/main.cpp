@@ -19,11 +19,34 @@ namespace {
 
 constexpr u64 PollNs = 200'000'000ULL;
 constexpr u64 ConfirmNs = 3'000'000'000ULL;
+/// How long no button is down before a reload begins: libtesla's host thread
+/// gives the input back only then, and needs a few calls for it.
+constexpr u64 ReleaseNs = 300'000'000ULL;
 
 Hen g_hen;
 Updater g_updater(OverlayReleases);
 Updater g_kaihen(KaihenReleases);
 const Text* g_text = &English;
+
+/// While the overlay is shown, libtesla takes the buttons from the HOME Menu
+/// and the game. A reload ends the overlay without letting it give them back,
+/// and then nothing on the screen reacts. So they are given back before.
+bool g_hasInput = true;
+bool g_sending = false;  ///< The reload is confirmed, and waits for that.
+
+void setInput(bool take) {
+    if (take == g_hasInput) return;
+    g_hasInput = take;
+    tsl::hlp::requestForeground(take);
+}
+
+bool applicationRuns() {
+    u64 process = 0;
+    if (R_FAILED(pmdmntInitialize())) return false;
+    const Result rc = pmdmntGetApplicationProcessId(&process);
+    pmdmntExit();
+    return R_SUCCEEDED(rc) && process;
+}
 
 bool updating() { return g_updater.busy() || g_kaihen.busy(); }
 
@@ -132,7 +155,16 @@ public:
             m_confirmUntil = 0;
             showAction();
         }
+        if (g_sending && now - m_lastHeld >= ReleaseNs) {
+            g_sending = false;
+            sendReload();
+        }
         if (now - m_lastPoll >= PollNs) refresh();
+    }
+
+    bool handleInput(u64, u64 held, const HidTouchState&, HidAnalogStickState, HidAnalogStickState) override {
+        if (held || ult::stillTouching.load(std::memory_order_acquire)) m_lastHeld = ult::nowNs();
+        return g_sending;  // B does not close the overlay then.
     }
 
 private:
@@ -143,6 +175,7 @@ private:
 
     void press() {
         const Text& text = *g_text;
+        if (g_sending) return;
         if (m_status.phase == HenReloadPhase_Waiting) {
             m_message = R_SUCCEEDED(g_hen.cancel()) ? "" : text.tooLate;
         } else if (!m_supported || !m_connected || busy() || updating()) {
@@ -152,15 +185,26 @@ private:
             m_message.clear();
         } else {
             m_confirmUntil = 0;
-            const Result rc = g_hen.reload();
-            m_message = R_SUCCEEDED(rc) ? "" : refusalText(text, rc);
+            m_message.clear();
+            // With a game open the reload waits, and the overlay goes on as usual.
+            if (applicationRuns()) {
+                sendReload();
+            } else {
+                g_sending = true;
+                m_lastHeld = ult::nowNs();
+            }
         }
         refresh();
     }
 
+    void sendReload() {
+        const Result rc = g_hen.reload();
+        m_message = R_SUCCEEDED(rc) ? "" : refusalText(*g_text, rc);
+    }
+
     void pressUpdate() {
         // A reload would end the overlay in the middle of the update.
-        if (busy() || m_status.phase == HenReloadPhase_Waiting || updating()) return;
+        if (g_sending || busy() || m_status.phase == HenReloadPhase_Waiting || updating()) return;
         const auto state = g_updater.state();
         if (state == Updater::State::Available) g_updater.install();
         else if (state != Updater::State::Installed) g_updater.check(APP_VERSION);
@@ -168,7 +212,7 @@ private:
     }
 
     void pressKaihenUpdate() {
-        if (busy() || m_status.phase == HenReloadPhase_Waiting || updating()) return;
+        if (g_sending || busy() || m_status.phase == HenReloadPhase_Waiting || updating()) return;
         const auto state = g_kaihen.state();
         if (state == Updater::State::Available) tsl::changeTo<WarningGui>();
         else if (state != Updater::State::Installed) g_kaihen.check(m_version);
@@ -226,6 +270,9 @@ private:
         const Result rc = g_hen.status(&status);
         m_connected = R_SUCCEEDED(rc);
         m_status = status;
+        // HEN begins as soon as no application runs.
+        setInput(!g_sending && !busy() &&
+                 (status.phase != HenReloadPhase_Waiting || applicationRuns()));
         // The reload must not go on into the kaiHEN that was just installed.
         if (g_kaihen.state() == Updater::State::Installed && !m_updated) {
             m_updated = true;
@@ -240,9 +287,10 @@ private:
         std::string state = !m_supported && !m_connected ? incompatibleText(text, m_version)
             : rc == KAIHEN_RESULT_UNKNOWN_COMMAND ? text.unsupported
             : !m_connected ? withCode(text.noHen, rc)
+            : g_sending ? text.running
             : !m_message.empty() ? m_message
             : blocked() ? incompatibleText(text, m_version) : stateText(text, status);
-        const std::string detail = m_connected && m_message.empty() && !blocked() ? detailText(text, status) : "";
+        const std::string detail = m_connected && !g_sending && m_message.empty() && !blocked() ? detailText(text, status) : "";
         if (!detail.empty()) state += ". " + detail;
         set(m_state, state, "");
         set(m_count, text.count, m_connected ? std::to_string(status.reload_count) : "");
@@ -276,7 +324,7 @@ private:
     bool m_supported = false;
     bool m_updated = false;
     bool m_connected = false;
-    u64 m_lastPoll = 0, m_confirmUntil = 0;
+    u64 m_lastPoll = 0, m_confirmUntil = 0, m_lastHeld = 0;
 };
 
 class ReloadOverlay : public tsl::Overlay {
@@ -292,6 +340,11 @@ public:
         g_updater.stop();
         g_kaihen.stop();
         g_hen.close();
+    }
+    /// libtesla gives the input back now, and takes it when it shows the overlay again.
+    void onHide() override {
+        g_sending = false;
+        g_hasInput = true;
     }
     std::unique_ptr<tsl::Gui> loadInitialGui() override { return initially<MainGui>(); }
 };
