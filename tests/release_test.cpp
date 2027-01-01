@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Host test of the update check. With an argument, reads GitHub's answer in that file:
+// Host test of the update check. With an argument, reads GitHub's answer in that file,
+// about kaiHEN when there is a second one:
 //   gcc -c lib/libultrahand/common/cJSON.c -o cJSON.o
 //   g++ -std=gnu++20 -Ilib/libultrahand/common tests/release_test.cpp cJSON.o -o release_test
 #undef NDEBUG
@@ -20,7 +21,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         std::ifstream file(argv[1]);
         const std::string json{std::istreambuf_iterator<char>(file), {}};
-        const bool ok = parseRelease(json, r);
+        const bool ok = parseRelease(json, argc > 2 ? KaihenReleases : OverlayReleases, r);
         std::printf("usable %d version %s size %llu sha256 %s\n%s\n", ok, r.version.c_str(),
                     static_cast<unsigned long long>(r.size), r.sha256.c_str(), r.url.c_str());
         return 0;
@@ -32,18 +33,26 @@ int main(int argc, char** argv) {
 
     const std::string name = "kaihen-reload.ovl", hash(64, 'a'), digest = "sha256:" + hash;
     const std::string url = "https://github.com/" RELOAD_REPOSITORY "/releases/download/0.3.0/" + name;
-    assert(parseRelease(answer("0.3.0", name, url, digest), r));
+    assert(parseRelease(answer("0.3.0", name, url, digest), OverlayReleases, r));
     assert(r.version == "0.3.0" && r.url == url && r.sha256 == hash && r.size == 626749);
-    assert(!parseRelease(answer("0.3.0", "kaihen-reload.zip", url, digest), r));
-    assert(!parseRelease(answer("0.3.0", name, "https://example.com/" + name, digest), r));
-    assert(!parseRelease(answer("0.3.0", name, "http" + url.substr(5), digest), r));
-    assert(!parseRelease(answer("0.3.0", name, url, ""), r));
-    assert(!parseRelease(answer("0.3.0", name, url, "sha256:abc"), r));
-    assert(!parseRelease(answer("0.3.0", name, url, digest, "0"), r));
-    assert(!parseRelease(answer("0.3.0", name, url, digest, "99999999"), r));
-    assert(!parseRelease(answer("latest", name, url, digest), r));
+    assert(!parseRelease(answer("0.3.0", "kaihen-reload.zip", url, digest), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, "https://example.com/" + name, digest), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, "http" + url.substr(5), digest), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, url, ""), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, url, "sha256:abc"), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, url, digest, "0"), OverlayReleases, r));
+    assert(!parseRelease(answer("0.3.0", name, url, digest, "99999999"), OverlayReleases, r));
+    assert(!parseRelease(answer("latest", name, url, digest), OverlayReleases, r));
     for (const char* bad : {"", "{", "[]", "null", "{\"message\":\"API rate limit exceeded\"}",
                             "{\"tag_name\":\"0.3.0\"}", "{\"tag_name\":3,\"assets\":{}}"})
-        assert(!parseRelease(bad, r));
+        assert(!parseRelease(bad, OverlayReleases, r));
+
+    const std::string zip = "kaihen_1_0_1.zip", zip_url = "https://github.com/" KAIHEN_REPOSITORY "/releases/download/1.0.1/" + zip;
+    for (const char* file : {"kaihen_1_0_1.zip", "kaiHEN-1.0.1.zip"})
+        assert(parseRelease(answer("1.0.1", file, zip_url, digest, "21482550"), KaihenReleases, r));
+    for (const char* file : {"kaihen_1_0_0.zip", "kaihen_1_0_1_debug.zip", "libkaihen-1.0.1.zip", "kaihen_1_0_1.7z"})
+        assert(!parseRelease(answer("1.0.1", file, zip_url, digest, "21482550"), KaihenReleases, r));
+    assert(!parseRelease(answer("1.0.1", zip, url, digest, "21482550"), KaihenReleases, r));
+    assert(!parseRelease(answer("1.0.1", zip, zip_url, digest), OverlayReleases, r));
     std::puts("release ok");
 }

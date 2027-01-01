@@ -31,7 +31,7 @@ It works on my console with kaiHEN 1.0.0. Use it at your own risk.
 An overlay runs inside a kaiHEN plugin (nx-ovlloader). The reload closes all plugins, and the
 official kaiHEN refuses the reload command from one. The patch in `patches/` adds a command that
 plugins can use: kaiHEN accepts it, waits until no game or homebrew runs, and then does its usual
-reload on its own.
+reload on its own. It also fixes reloads that fail for lack of memory (see below).
 
 With an official kaiHEN the overlay opens, but says that it cannot reload. "Check for update" in
 kaihen-updater installs an official one.
@@ -60,6 +60,21 @@ Press A on **Reload kaiHEN**, and A again within 3 seconds.
 **Check for an update**, at the bottom, looks for a newer overlay on GitHub, and A again installs it.
 It checks the download and replaces only the overlay's own file, never kaiHEN. Then close the overlay
 and open it again.
+
+**Check for a kaiHEN update** looks for a newer official kaiHEN on
+[its GitHub](https://github.com/ouncebrew/kaihen/releases). Before it installs one, it warns you: the
+official files replace the patched one, so **this overlay can probably not reload kaiHEN any more**
+until it has a version for that kaiHEN. Mods, plugins and settings stay, and so do hbmenu and the
+apps. Restart the console afterwards, and do not use `main.official` any more: it is the old version's.
+
+## "Reload failed in step 2 (result 0x75c)"
+
+kaiHEN 1.0.0 starts the new HEN beside the old one while all plugins still run. They share their memory
+with it, and some take tens of megabytes (nx-ovlloader takes what Ultrahand's memory setting says). When
+too little is left, the new HEN ends at once and the reload fails, also from kaihen-updater.
+
+From 0.3.0, the patched kaiHEN stops the plugins first when memory is short, and starts them again
+after the reload. The overlay shows the **free system memory**: an official 1.0.0 needs about 9 MiB.
 
 The overlay is in French when Ultrahand is, otherwise in English.
 

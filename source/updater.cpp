@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "updater.hpp"
+#include "package.hpp"
 
 #include <sys/stat.h>
 #include <cstring>
@@ -12,14 +13,12 @@ extern "C" {
 
 namespace {
 
-#ifndef RELOAD_LATEST_URL  // Another one tests an update before its release.
-#define RELOAD_LATEST_URL "https://api.github.com/repos/" RELOAD_REPOSITORY "/releases/latest"
-#endif
-constexpr const char* LatestUrl = RELOAD_LATEST_URL;
 constexpr const char* OverlayPath = "sdmc:/switch/.overlays/kaihen-reload.ovl";
 constexpr const char* WorkFolder = "sdmc:/config/kaihen-reload";
 constexpr const char* NewPath = "sdmc:/config/kaihen-reload/update.tmp";
 constexpr const char* OldPath = "sdmc:/config/kaihen-reload/previous.ovl";
+constexpr const char* ZipPath = "sdmc:/config/kaihen-reload/kaihen.zip";
+constexpr const char* UnpackFolder = "sdmc:/config/kaihen-reload/kaihen";
 constexpr size_t MaxAnswer = 256 * 1024;
 
 /// As small as Ultrahand's: the overlay shares its memory with the loader.
@@ -52,8 +51,6 @@ struct Updater::Download {
     std::FILE* file;
     u64 size;
     Sha256Context hash;
-    u8 start[0x14];  ///< Up to the NRO's magic.
-    char end[5];     ///< The signature that nx-ovlloader wants.
     bool write_failed;
 };
 
@@ -115,24 +112,35 @@ Updater::Error Updater::checkRelease(State& next) {
         out->text.append(static_cast<const char*>(bytes), size);
         return true;
     };
-    const Error error = get(LatestUrl, sink, &answer);
+    const Error error = get(m_source.latest, sink, &answer);
     if (error != Error::None) return error;
     Release release;
     // A latest release that has no file for this updater is not an update.
-    const bool usable = parseRelease(answer.text, release);
+    const bool usable = parseRelease(answer.text, m_source, release);
     if (!usable && release.version.empty()) return Error::Server;
     m_release = release;
-    next = usable && isNewer(release.version, APP_VERSION) ? State::Available : State::Current;
+    VersionParts parts;
+    const bool newer = !parseVersion(m_installed, parts) || isNewer(release.version, m_installed);
+    next = usable && newer ? State::Available : State::Current;
     return Error::None;
 }
 
 Updater::Error Updater::installRelease() {
     mkdir("sdmc:/config", 0777);
     mkdir(WorkFolder, 0777);
+    const bool overlay = &m_source == &OverlayReleases;
+    const char* path = overlay ? NewPath : ZipPath;
+    Error error = download(path);
+    if (error == Error::None) error = overlay ? replaceOverlay() : replaceKaihen();
+    std::remove(path);
+    return error;
+}
+
+Updater::Error Updater::download(const char* path) {
     std::unique_ptr<Download> download(new (std::nothrow) Download{});
     if (!download) return Error::Memory;
     download->updater = this;
-    download->file = std::fopen(NewPath, "wb");
+    download->file = std::fopen(path, "wb");
     if (!download->file) return Error::SdCard;
     sha256ContextCreate(&download->hash);
 
@@ -145,13 +153,6 @@ Updater::Error Updater::installRelease() {
             return false;
         }
         sha256ContextUpdate(&d->hash, bytes, size);
-        const auto* data = static_cast<const u8*>(bytes);
-        for (size_t i = 0; i < size; i++) {
-            const u64 at = d->size + i;
-            if (at < sizeof(d->start)) d->start[at] = data[i];
-            if (at + sizeof(d->end) >= release.size)
-                d->end[at + sizeof(d->end) - release.size] = static_cast<char>(data[i]);
-        }
         d->size += size;
         d->updater->m_percent = static_cast<int>(d->size * 100 / release.size);
         return true;
@@ -165,27 +166,43 @@ Updater::Error Updater::installRelease() {
         char hex[2 * SHA256_HASH_SIZE + 1];
         sha256ContextGetHash(&download->hash, hash);
         for (size_t i = 0; i < sizeof(hash); i++) std::snprintf(hex + 2 * i, 3, "%02x", hash[i]);
-        if (download->size != m_release.size || m_release.sha256 != hex ||
-            std::memcmp(download->start + 0x10, "NRO0", 4) || std::memcmp(download->end, "ULTR2", 5))
-            error = Error::Damaged;
+        if (download->size != m_release.size || m_release.sha256 != hex) error = Error::Damaged;
     }
-    if (error != Error::None || m_abort) {
-        std::remove(NewPath);
-        return error != Error::None ? error : Error::Server;
+    return error == Error::None && m_abort ? Error::Server : error;
+}
+
+Updater::Error Updater::replaceKaihen() {
+    m_percent = 0;
+    m_state = State::Unpacking;
+    switch (installKaihen(ZipPath, m_release.version, "sdmc:", UnpackFolder, m_abort, m_percent)) {
+    case PackageResult::Installed: return Error::None;
+    case PackageResult::SdCard: return Error::SdCard;
+    case PackageResult::Damaged: return Error::Damaged;
+    default: return Error::Server;
     }
+}
+
+Updater::Error Updater::replaceOverlay() {
+    // What nx-ovlloader wants: an NRO, with a signature at its end.
+    u8 start[0x14] = {};
+    char end[5] = {};
+    std::FILE* file = std::fopen(NewPath, "rb");
+    if (!file) return Error::SdCard;
+    const bool read = std::fread(start, 1, sizeof(start), file) == sizeof(start) &&
+        !std::fseek(file, -static_cast<long>(sizeof(end)), SEEK_END) &&
+        std::fread(end, 1, sizeof(end), file) == sizeof(end);
+    std::fclose(file);
+    if (!read || std::memcmp(start + 0x10, "NRO0", 4) || std::memcmp(end, "ULTR2", sizeof(end)))
+        return Error::Damaged;
 
     // The loader read all of the open overlay's file: it can be replaced. A
     // rename does not replace a file on the SD card, so the old one goes first.
     std::remove(OldPath);
     struct stat info;
     const bool had_old = !stat(OverlayPath, &info);
-    if (had_old && std::rename(OverlayPath, OldPath)) {
-        std::remove(NewPath);
-        return Error::SdCard;
-    }
+    if (had_old && std::rename(OverlayPath, OldPath)) return Error::SdCard;
     if (std::rename(NewPath, OverlayPath)) {
         if (had_old) std::rename(OldPath, OverlayPath);
-        std::remove(NewPath);
         return Error::SdCard;
     }
     std::remove(OldPath);

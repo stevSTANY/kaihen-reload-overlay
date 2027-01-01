@@ -1,8 +1,76 @@
+diff --git a/common/sd_writer.cpp b/common/sd_writer.cpp
+index 75d421b..b615be6 100644
+--- a/common/sd_writer.cpp
++++ b/common/sd_writer.cpp
+@@ -22,6 +22,12 @@ namespace {
+ 
+ constexpr Result InvalidPath = MAKERESULT(Module_Libnx, LibnxError_BadInput);
+ 
++/// FS's result for a file that someone has open, such as an FTP server that
++/// sends it. It is usually free again soon.
++constexpr Result TargetLocked = MAKERESULT(2, 7);
++constexpr u32 DeleteAttempts = 25;
++constexpr u64 DeleteRetryNs = 200000000;
++
+ /// IFileSystemProxy command 18, OpenSdCardFileSystem. HEN opens the SD card
+ /// on its own copy of the FS root, not on libnx's FS session, so it sends the
+ /// command itself.
+@@ -105,6 +111,10 @@ Result SdWriter::begin(Handle root, const char* path, u64 size) {
+             return InvalidPath;
+         }
+         rc = fsFsDeleteFile(&filesystem_, path);
++        for (u32 attempt = 1; rc == TargetLocked && attempt < DeleteAttempts; attempt++) {
++            svcSleepThread(DeleteRetryNs);
++            rc = fsFsDeleteFile(&filesystem_, path);
++        }
+         if (R_FAILED(rc)) {
+             close();
+             return rc;
 diff --git a/hen/source/hen_reloader.cpp b/hen/source/hen_reloader.cpp
-index 23ea64a..358bfdb 100644
+index 23ea64a..aa0c4b6 100644
 --- a/hen/source/hen_reloader.cpp
 +++ b/hen/source/hen_reloader.cpp
-@@ -100,8 +100,10 @@ Result HenReloader::handOver(void* context, Service* hen) {
+@@ -32,6 +32,31 @@ constexpr u32 RemoveAttempts = 10;
+ constexpr u64 RemoveRetryNs = 300000000;
+ constexpr u32 ConnectAttempts = 5;
+ constexpr u64 ConnectRetryNs = 100000000;
++/// What a new HEN needs beside this one: its 8 MiB heap, its code and stacks,
++/// and some room for the processes that start meanwhile.
++constexpr u64 NewHenMemory = 0xC00000;
++/// The kernel can still be freeing the memory of the stopped plugins.
++constexpr u32 StartAttempts = 3;
++constexpr u64 StartRetryNs = 300000000;
++
++/// How much memory the system processes can still get. HEN and the plugins
++/// share one limit. UINT64_MAX when the kernel does not say.
++u64 freeSystemMemory() {
++    u64 total = 0;
++    u64 used = 0;
++    if (R_FAILED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) ||
++        R_FAILED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0))) {
++        return UINT64_MAX;
++    }
++    return total > used ? total - used : 0;
++}
++
++/// Whether the new HEN may have failed for lack of memory: it then ends before
++/// it registers its port, or PM cannot create it.
++bool mayLackMemory(Result rc) {
++    return rc == KAIHEN_RESULT_PLUGIN_EXITED || rc == KERNELRESULT(OutOfMemory) ||
++        rc == KERNELRESULT(OutOfResource);
++}
+ 
+ } // namespace
+ 
+@@ -46,6 +71,7 @@ Result HenReloader::begin(const Request& request) {
+     request_ = request;
+     replaced_ = false;
+     stopped_plugins_ = false;
++    free_memory_ = UINT64_MAX;
+     finished_.store(false, std::memory_order_relaxed);
+     cancelled_.store(false);
+     committed_.store(false);
+@@ -100,8 +126,10 @@ Result HenReloader::handOver(void* context, Service* hen) {
      R_TRY(status.initialization_result);
      const HenReloadBegin begin = {HenReloadVersion, 0, self->request_.own_process};
      R_TRY(henBeginReload(hen, &begin));
@@ -15,8 +83,97 @@ index 23ea64a..358bfdb 100644
      R_TRY(henAdoptFilesystemRoot(hen, self->request_.fs_root));
      R_TRY(henAdoptServiceManager(hen, self->request_.sm_session));
      R_TRY(henReleaseControlPort(hen));
+@@ -130,6 +158,37 @@ Result HenReloader::removeLayeredFs(HenLayeredFsCarry* carry, bool* changed) {
+     return rc;
+ }
+ 
++/// Stops the plugins before the new HEN runs, to give it their memory. The old
++/// HEN starts them again when the reload fails.
++Result HenReloader::stopPluginsEarly() {
++    mark(HenReloadStage_CheckIdle);
++    R_UNLESS(!otherApplicationRuns(request_.client_process), KAIHEN_RESULT_PLUGIN_BUSY);
++    R_TRY(checkCancelled());
++    mark(HenReloadStage_Plugins);
++    stopped_plugins_ = true;
++    // One that does not end keeps its memory. Starting HEN then tells whether
++    // the rest is enough, and run() tries to end it again.
++    launcher_.stopPlugins(request_.plugins, request_.plugin_count, request_.own_process, 0);
++    mark(HenReloadStage_StartProcess);
++    return 0;
++}
++
++/// Starts the new HEN beside this one. The plugins normally go on until it
++/// runs, but they can hold so much memory that it cannot start.
++Result HenReloader::startNewHen(u64* process, Handle* session) {
++    free_memory_ = freeSystemMemory();
++    if (free_memory_ < NewHenMemory) R_TRY(stopPluginsEarly());
++    Result rc = launcher_.startHen(handOver, this, process, session);
++    for (u32 attempt = 1; attempt < StartAttempts && mayLackMemory(rc) &&
++             stage() == HenReloadStage_StartProcess; attempt++) {
++        if (!stopped_plugins_) R_TRY(stopPluginsEarly());
++        svcSleepThread(StartRetryNs);
++        R_TRY(checkCancelled());
++        rc = launcher_.startHen(handOver, this, process, session);
++    }
++    return rc;
++}
++
+ Result HenReloader::run() {
+     mark(HenReloadStage_CheckRo);
+     R_TRY(connectRoToHen(sm_proxy_, request_.own_session));
+@@ -138,7 +197,7 @@ Result HenReloader::run() {
+     mark(HenReloadStage_StartProcess);
+     u64 process = 0;
+     Handle session = INVALID_HANDLE;
+-    R_TRY(launcher_.startHen(handOver, this, &process, &session));
++    R_TRY(startNewHen(&process, &session));
+ 
+     HenReloadFinish finish = {};
+     finish.reload_count = request_.reload_count;
+diff --git a/hen/source/hen_reloader.hpp b/hen/source/hen_reloader.hpp
+index ff904b5..c88b49c 100644
+--- a/hen/source/hen_reloader.hpp
++++ b/hen/source/hen_reloader.hpp
+@@ -75,6 +75,8 @@ class HenReloader {
+     /// waits for this process to exit, whatever the result.
+     bool takeOutcome(Result* result, bool* replaced);
+     bool stoppedPlugins() const { return stopped_plugins_; }
++    /// The system memory that was free when the reload began, or UINT64_MAX.
++    u64 freeMemory() const { return free_memory_; }
+     HenReloadStage stage() const { return stage_.load(std::memory_order_relaxed); }
+ 
+   private:
+@@ -84,6 +86,8 @@ class HenReloader {
+     void mark(HenReloadStage stage) { stage_.store(stage, std::memory_order_relaxed); }
+     Result run();
+     Result checkCancelled() const;
++    Result stopPluginsEarly();
++    Result startNewHen(u64* process, Handle* session);
+     Result removeLayeredFs(HenLayeredFsCarry* carry, bool* changed);
+ 
+     GameArm& game_;
+@@ -95,6 +99,7 @@ class HenReloader {
+     bool busy_ = false;
+     bool replaced_ = false;
+     bool stopped_plugins_ = false;
++    u64 free_memory_ = UINT64_MAX;
+     Result result_ = 0;
+     std::atomic<bool> finished_{false};
+     /// Each side sets its own flag before it reads the other's, so that a
+diff --git a/hen/source/plugin_launcher.cpp b/hen/source/plugin_launcher.cpp
+index 9aa849d..27b4e47 100644
+--- a/hen/source/plugin_launcher.cpp
++++ b/hen/source/plugin_launcher.cpp
+@@ -801,6 +801,7 @@ Result PluginLauncher::endProcess(u64 process) {
+ 
+ Result PluginLauncher::stopPlugins(const RunningPlugin* plugins, u32 count, u64 own_process,
+                                    u64 new_process) {
++    R_TRY(openProcessManager());
+     for (u32 index = 0; index < count; index++) {
+         const RunningPlugin& plugin = plugins[index];
+         if (plugin.process && plugin.control != INVALID_HANDLE && !plugin.closing)
 diff --git a/hen/source/server.cpp b/hen/source/server.cpp
-index bcfc3a2..410e63e 100644
+index bcfc3a2..c085c5e 100644
 --- a/hen/source/server.cpp
 +++ b/hen/source/server.cpp
 @@ -672,6 +672,9 @@ void HenServer::serveHomebrewCommand(const ReceivedRequest& request, u32 index,
@@ -40,6 +197,29 @@ index bcfc3a2..410e63e 100644
      // restartPlugins() starts every listed plugin that is not running.
      dropEndedPlugins(nullptr);
      static_assert(MaxPluginProcesses == ounce::MaxStatusPlugins);
+@@ -1444,6 +1449,7 @@ void HenServer::writeReloadFile() const {
+             "console.\n", static_cast<unsigned>(status.result));
+     } else if (status.phase == HenReloadPhase_Failed) {
+         const char* reason = "";
++        char memory[96];
+         if (status.stage == HenReloadStage_CheckRo &&
+             status.result != KERNELRESULT(Cancelled)) {
+             reason = " The running RO is too old: restart the console once.";
+@@ -1455,6 +1461,14 @@ void HenServer::writeReloadFile() const {
+             reason = " A game was started, or a program was still loading.";
+         } else if (status.result == KERNELRESULT(Cancelled)) {
+             reason = " It was cancelled, or the app that asked for it was closed.";
++        } else if (status.result == MAKERESULT(2, 7)) {
++            reason = " A file in /kaihen/bin is open, for example over FTP. Try again.";
++        } else if (status.result == KAIHEN_RESULT_PLUGIN_EXITED) {
++            // Most of the time the plugins have left it too little memory.
++            std::snprintf(memory, sizeof(memory),
++                " The new HEN did not start. Free system memory before: %llu KiB.",
++                static_cast<unsigned long long>(reloader_.freeMemory() / 1024));
++            reason = memory;
+         }
+         length = std::snprintf(text, sizeof(text),
+             "Reload failed in step %u (result 0x%x). The old HEN is still running.%s\n",
 diff --git a/libkaihen/include/kaihen.h b/libkaihen/include/kaihen.h
 index df25375..47cab89 100644
 --- a/libkaihen/include/kaihen.h

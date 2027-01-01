@@ -24,7 +24,7 @@ endif
 
 APP_TITLE   := KaiHEN Reload
 APP_AUTHOR  := stevSTANY
-APP_VERSION := 0.2.0
+APP_VERSION := 0.3.0
 TARGET      := kaihen-reload
 BUILD       := build
 SOURCES     := source

@@ -3,6 +3,7 @@
 #pragma once
 #include <switch.h>
 #include <kaihen/protocol.h>
+#include <array>
 #include <cstdio>
 #include <string>
 
@@ -13,6 +14,9 @@ struct Text {
     const char *unavailable, *incompatible, *update;
     const char *check, *checking, *current, *updateTo, *pressA, *reopen, *installedNow;
     const char *offline, *server, *damaged, *sdCard, *memory;
+    const char *checkKaihen, *installingNow, *restartNow, *freeMemory;
+    const char *warning, *installAnyway, *goBack;
+    std::array<const char*, 11> risks;  ///< Lines that fit the overlay's width.
 };
 
 inline constexpr Text English = {
@@ -28,6 +32,19 @@ inline constexpr Text English = {
     "Close and reopen the overlay", "Updated",
     "No Internet connection", "GitHub could not be reached: try again",
     "The download is damaged: try again", "Could not write to the SD card", "Not enough memory",
+    "Check for a kaiHEN update", "Installing", "Restart the console to use it", "Free system memory",
+    "Warning", "Install it anyway", "Cancel",
+    {"This overlay may no longer be able to",
+     "reload kaiHEN after this update.",
+     "",
+     "The official kaiHEN replaces the patched",
+     "file that the overlay needs. Reloading",
+     "will then need a new overlay version,",
+     "or KaiHEN Updater from hbmenu.",
+     "",
+     "Keep the overlay open until the end, then",
+     "restart the console. Mods, plugins and",
+     "settings stay."},
 };
 
 inline constexpr Text French = {
@@ -43,6 +60,20 @@ inline constexpr Text French = {
     "Ferme et rouvre l'overlay", "Mis à jour",
     "Pas de connexion Internet", "GitHub ne répond pas : réessaie",
     "Téléchargement abîmé : réessaie", "Écriture impossible sur la carte SD", "Pas assez de mémoire",
+    "Chercher une mise à jour de kaiHEN", "Installation", "Redémarre la console pour l'utiliser",
+    "Mémoire système libre",
+    "Attention", "Installer quand même", "Annuler",
+    {"Après cette mise à jour, cet overlay ne",
+     "pourra sûrement plus recharger kaiHEN.",
+     "",
+     "Le kaiHEN officiel remplace le fichier",
+     "modifié dont l'overlay a besoin. Il faudra",
+     "alors une nouvelle version de l'overlay,",
+     "ou KaiHEN Updater depuis hbmenu.",
+     "",
+     "Garde l'overlay ouvert jusqu'à la fin, puis",
+     "redémarre la console. Les mods, plugins et",
+     "réglages restent."},
 };
 
 /// The kaiHEN that the patch is for. A reload into another one would load a HEN
